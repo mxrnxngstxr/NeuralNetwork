@@ -1,7 +1,7 @@
 # вспомогательные функции
 import os
 import torch
-from config import SEED, RESULTS_DIR
+from config import SEED, RESULTS_DIR, OPTIMIZER, USE_AUGMENTATION
 
 
 def set_seed(seed=SEED):
@@ -13,6 +13,8 @@ def count_params(model):
 
 
 def result_path(filename):
-    # путь для инпутов
-    os.makedirs(RESULTS_DIR, exist_ok=True)
-    return os.path.join(RESULTS_DIR, filename)
+    # путь для результатов: отдельная папка под каждую комбинацию оптимизатор + аугментации
+    tag = f"{OPTIMIZER}_{'aug' if USE_AUGMENTATION else 'noaug'}"
+    folder = os.path.join(RESULTS_DIR, tag)
+    os.makedirs(folder, exist_ok=True)
+    return os.path.join(folder, filename)

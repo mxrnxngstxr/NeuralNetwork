@@ -21,6 +21,21 @@ def show_mnist_samples(dataset, filename='mnist_samples.png', rows=2, cols=5):
     plt.tight_layout()
     _finish(filename)
 
+def show_augmented_samples(dataset, filename='augmented_samples.png', n_digits=4, n_aug=5):
+    # оригинал + несколько случайных аугментаций одной и той же цифры
+    cols = n_aug + 1
+    fig, axes = plt.subplots(n_digits, cols, figsize=(2 * cols, 2 * n_digits))
+    for row in range(n_digits):
+        axes[row, 0].imshow(dataset.data[row], cmap='gray')
+        axes[row, 0].set_title(f"Label: {dataset.targets[row].item()}")
+        for col in range(1, cols):
+            img, _ = dataset[row]   # при каждом обращении аугментация новая
+            axes[row, col].imshow(denormalize(img).squeeze(0).numpy(), cmap='gray', vmin=0, vmax=1)
+    for ax in axes.flat:
+        ax.axis('off')
+    plt.tight_layout()
+    _finish(filename)
+
 
 def plot_loss_curves(losses_by_model, filename='loss_curves.png'):
     """losses_by_model: {'имя модели': [loss по эпохам]}"""

@@ -6,7 +6,7 @@ from functools import partial
 import torch
 
 import plots
-from config import DEVICE, MY_DIGITS_DIR
+from config import DEVICE, MY_DIGITS_DIR, USE_AUGMENTATION
 from data import get_loaders
 from embeddings import get_embeddings
 from engine import fit, test
@@ -20,7 +20,7 @@ MODELS = {
     'MLP': MLP,
     'CNN': CNN,
     'MLP-2D': partial(MLP, embedding_dim=2),
-    # 'CNN-2D': partial(CNN, embedding_dim=2),
+    'CNN-2D': partial(CNN, embedding_dim=2),
 }
 
 
@@ -66,6 +66,8 @@ def main():
 
     train_dataset, train_loader, test_loader = get_loaders()
     plots.show_mnist_samples(train_dataset)
+    if USE_AUGMENTATION:
+        plots.show_augmented_samples(train_dataset)
 
     results = {}
     for name, factory in MODELS.items():
