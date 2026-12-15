@@ -18,3 +18,10 @@ def result_path(filename):
     folder = os.path.join(RESULTS_DIR, tag)
     os.makedirs(folder, exist_ok=True)
     return os.path.join(folder, filename)
+
+
+def pinn_result_path(filename):
+    # результаты задачи 2 лежат отдельно: results/pinn/
+    folder = os.path.join(RESULTS_DIR, 'pinn')
+    os.makedirs(folder, exist_ok=True)
+    return os.path.join(folder, filename)
