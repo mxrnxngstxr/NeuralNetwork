@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# IDE
+.idea/
+.vscode/
+
+# ОС
+.DS_Store
+Thumbs.db
+
+# Датасет MNIST (скачивается автоматически через torchvision, ~64 МБ)
+mnist/
+
+# Gradio (временные файлы демо)
+.gradio/
+flagged/
+
+# Jupyter
+.ipynb_checkpoints/
