@@ -1,17 +1,27 @@
-# графики для задачи 2 (PINN); отдельно от plots.py, чтобы не тянуть зависимости задачи 1
+"""Графики задачи 2 (PINN): кривые обучения, законы сохранения, решение и тепловые карты.
+
+Вынесены отдельно от ``plots.py``, чтобы задача 2 не зависела от модулей задачи 1.
+Все графики сохраняются в ``results/pinn/``.
+"""
 import matplotlib.pyplot as plt
 import numpy as np
 from utils import pinn_result_path
 
 
 def _finish_pinn(filename):
+    """Сохраняет текущий рисунок в ``results/pinn/``, показывает и закрывает его."""
     plt.savefig(pinn_result_path(filename), dpi=150, bbox_inches='tight')
     plt.show()
     plt.close()
 
 
 def plot_pinn_losses(histories, filename='pinn_loss_curves.png'):
-    # суммарный loss по эпохам для всех архитектур
+    """Строит суммарный loss по шагам обучения для всех архитектур (логарифмическая шкала).
+
+    Args:
+        histories: словарь ``{'слоиxширина': история из fit_pinn}``.
+        filename: имя файла для сохранения.
+    """
     plt.figure(figsize=(8, 5))
     for name, h in histories.items():
         plt.semilogy(range(1, len(h['total']) + 1), h['total'], label=name, lw=1)
@@ -24,7 +34,16 @@ def plot_pinn_losses(histories, filename='pinn_loss_curves.png'):
 
 
 def plot_pinn_conservation(metrics_by_name, mass_exact, filename='pinn_conservation.png'):
-    # слева: масса M(t) = int u dx (должна быть константой 2/pi), справа: энергия int u^2 dx (не должна расти)
+    """Рисует законы сохранения для всех архитектур.
+
+    Слева: масса M(t) = int u dx (должна быть константой 2/pi).
+    Справа: энергия E(t) = int u^2 dx (не должна расти).
+
+    Args:
+        metrics_by_name: словарь ``{'слоиxширина': результат conservation_metrics}``.
+        mass_exact: точное значение массы (2/pi).
+        filename: имя файла для сохранения.
+    """
     fig, axes = plt.subplots(1, 2, figsize=(13, 4.8))
     for name, m in metrics_by_name.items():
         axes[0].plot(m['t'], m['mass'], lw=1, label=name)
@@ -41,7 +60,19 @@ def plot_pinn_conservation(metrics_by_name, mass_exact, filename='pinn_conservat
 
 
 def plot_pinn_solution(x, times, u_pred, u_exact, title, filename):
-    # u_pred, u_exact: массивы (len(times), len(x)); слева решение (сплошная = PINN, пунктир = точное), справа ошибка
+    """Рисует решение в разные моменты времени.
+
+    Слева: решение (сплошная линия - PINN, пунктир - точное решение).
+    Справа: абсолютная ошибка.
+
+    Args:
+        x: сетка по координате (n_x,).
+        times: список моментов времени.
+        u_pred: решение PINN, массив (len(times), n_x).
+        u_exact: точное решение, массив (len(times), n_x).
+        title: заголовок левого графика.
+        filename: имя файла для сохранения.
+    """
     cmap = plt.get_cmap('viridis')
     fig, axes = plt.subplots(1, 2, figsize=(14, 5))
     for i, t in enumerate(times):
@@ -64,7 +95,16 @@ def plot_pinn_solution(x, times, u_pred, u_exact, title, filename):
 
 
 def plot_pinn_heatmaps(x, t, u_pred, u_exact, title, filename):
-    # карта решения в координатах (x, t): PINN, точное решение, ошибка
+    """Рисует тепловые карты в координатах (x, t): решение PINN, точное решение и абсолютная ошибка.
+
+    Args:
+        x: сетка по координате (n_x,).
+        t: сетка по времени (n_t,).
+        u_pred: решение PINN, массив (n_t, n_x).
+        u_exact: точное решение, массив (n_t, n_x).
+        title: общий заголовок.
+        filename: имя файла для сохранения.
+    """
     fig, axes = plt.subplots(1, 3, figsize=(16, 4.5))
     for ax, data, sub in [(axes[0], u_pred, 'PINN'), (axes[1], u_exact, 'Точное решение'),
                           (axes[2], np.abs(u_pred - u_exact), 'Абсолютная ошибка')]:

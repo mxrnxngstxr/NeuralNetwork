@@ -1,4 +1,8 @@
-# графики
+"""Графики задачи 1: примеры MNIST, аугментации, кривые обучения, эмбеддинги, собственные цифры.
+
+Каждая функция сохраняет картинку в папку текущей конфигурации
+(``utils.result_path``) и показывает её на экране.
+"""
 import math
 import matplotlib.pyplot as plt
 from data import denormalize
@@ -6,13 +10,21 @@ from utils import result_path
 
 
 def _finish(filename):
+    """Сохраняет текущий рисунок в ``results/<оптимизатор>_<aug|noaug>/``, показывает и закрывает его."""
     plt.savefig(result_path(filename), dpi=150, bbox_inches='tight')
     plt.show()
     plt.close()
 
 
 def show_mnist_samples(dataset, filename='mnist_samples.png', rows=2, cols=5):
-    # примеры из MNIST
+    """Рисует первые ``rows * cols`` примеров MNIST с метками.
+
+    Args:
+        dataset: датасет с атрибутами ``data`` и ``targets``.
+        filename: имя файла для сохранения.
+        rows: число строк в сетке.
+        cols: число столбцов в сетке.
+    """
     fig, axes = plt.subplots(rows, cols, figsize=(2 * cols, 2 * rows))
     for i, ax in enumerate(axes.flat):
         ax.imshow(dataset.data[i], cmap='gray')
@@ -21,8 +33,16 @@ def show_mnist_samples(dataset, filename='mnist_samples.png', rows=2, cols=5):
     plt.tight_layout()
     _finish(filename)
 
+
 def show_augmented_samples(dataset, filename='augmented_samples.png', n_digits=4, n_aug=5):
-    # оригинал + несколько случайных аугментаций одной и той же цифры
+    """Рисует оригинал и несколько случайных аугментаций одной и той же цифры.
+
+    Args:
+        dataset: аугментирующий датасет (``data.AlbumentationsMNIST``).
+        filename: имя файла для сохранения.
+        n_digits: сколько разных цифр показать (строк в сетке).
+        n_aug: сколько аугментированных вариантов показать для каждой цифры.
+    """
     cols = n_aug + 1
     fig, axes = plt.subplots(n_digits, cols, figsize=(2 * cols, 2 * n_digits))
     for row in range(n_digits):
@@ -38,7 +58,12 @@ def show_augmented_samples(dataset, filename='augmented_samples.png', n_digits=4
 
 
 def plot_loss_curves(losses_by_model, filename='loss_curves.png'):
-    """losses_by_model: {'имя модели': [loss по эпохам]}"""
+    """Строит график зависимости train loss от эпохи для нескольких моделей.
+
+    Args:
+        losses_by_model: словарь ``{'имя модели': [loss по эпохам]}``.
+        filename: имя файла для сохранения.
+    """
     plt.figure(figsize=(7, 4.5))
     for name, losses in losses_by_model.items():
         plt.plot(range(1, len(losses) + 1), losses, marker='o', label=name)
@@ -51,7 +76,16 @@ def plot_loss_curves(losses_by_model, filename='loss_curves.png'):
 
 
 def plot_embeddings(emb, pred, title, filename):
-    # эмбеддинги, где цвет = предсказанный класс
+    """Рисует двумерные эмбеддинги; цвет точки = предсказанный класс.
+
+    В центре каждого кластера подписана цифра класса.
+
+    Args:
+        emb: массив эмбеддингов формы (N, 2).
+        pred: предсказанные классы (N,).
+        title: заголовок графика.
+        filename: имя файла для сохранения.
+    """
     cmap = plt.get_cmap('tab10')
     plt.figure(figsize=(8, 7))
     for c in range(10):
@@ -71,7 +105,17 @@ def plot_embeddings(emb, pred, title, filename):
 
 
 def plot_embeddings_pred_vs_true(emb, pred, true, title, filename):
-    # эмбеддинги, слева цвет по предсказанию, справа по истинной метке
+    """Рисует эмбеддинги в двух панелях: слева цвет по предсказанию, справа по истинной метке.
+
+    Сравнение панелей показывает, где кластеры смешиваются из-за ошибок модели.
+
+    Args:
+        emb: массив эмбеддингов формы (N, 2).
+        pred: предсказанные классы (N,).
+        true: истинные метки (N,).
+        title: общий заголовок.
+        filename: имя файла для сохранения.
+    """
     fig, axes = plt.subplots(1, 2, figsize=(14, 6), sharex=True, sharey=True)
     for ax, labels, sub in [(axes[0], pred, 'Цвет: предсказанный класс'),
                             (axes[1], true, 'Цвет: истинный класс')]:
@@ -84,7 +128,20 @@ def plot_embeddings_pred_vs_true(emb, pred, true, title, filename):
 
 
 def plot_my_digits(images, labels, preds, conf, title, filename, cols=5):
-    # собственные цифры после предобработки, зелёный - верно, красный - ошибка.
+    """Рисует собственные цифры после предобработки с предсказаниями модели.
+
+    Зелёный заголовок - предсказание верное, красный - ошибка; под
+    предсказанием указана уверенность модели.
+
+    Args:
+        images: список тензоров (1, 28, 28).
+        labels: истинные метки.
+        preds: предсказанные классы.
+        conf: уверенность модели.
+        title: общий заголовок (обычно имя модели).
+        filename: имя файла для сохранения.
+        cols: число столбцов в сетке.
+    """
     rows = math.ceil(len(images) / cols)
     fig, axes = plt.subplots(rows, cols, figsize=(2.2 * cols, 2.8 * rows), squeeze=False)
     for ax in axes.flat:

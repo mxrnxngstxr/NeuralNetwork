@@ -1,20 +1,41 @@
-# аналитические градиенты
+"""Задача 1.1: аналитические градиенты против torch.autograd.
 
-# архитектура сети: Input(1,4) -> Linear(4,4) -> Sigmoid -> Linear(4,4) -> MSELoss
+Архитектура: Input(1, 4) -> Linear(4, 4) -> Sigmoid -> Linear(4, 4) -> MSELoss.
+Ground-truth задаётся случайным тензором.
 
+Обозначения (батч из одного примера):
+    z1 = x W1^T + b1,  s = sigmoid(z1),  y_hat = s W2^T + b2,  L = mean((y_hat - y)^2)
+
+Аналитические формулы (N - число элементов в y_hat):
+    delta2 = dL/dy_hat = 2/N * (y_hat - y)
+    dL/dW2 = delta2^T s            dL/db2 = sum(delta2)
+    delta1 = dL/dz1 = (delta2 W2) * s * (1 - s)
+    dL/dW1 = delta1^T x            dL/db1 = sum(delta1)
+
+Запуск: ``python gradients.py``.
+"""
 import torch
 from torch import nn
 from utils import set_seed
 
 
 def check_gradients():
+    """Сравнивает аналитические градиенты W1, b1, W2, b2 с градиентами autograd.
+
+    Строит сеть, считает loss, получает градиенты через ``loss.backward()``
+    и независимо по формулам выше. Печатает оба варианта и максимальную
+    абсолютную разницу для каждого параметра.
+
+    Returns:
+        ``True``, если все градиенты совпали с точностью ``atol=1e-6``.
+    """
     set_seed()
 
     # данные
     x = torch.randn(1, 4)  # вход
-    y = torch.randn(1, 4)  # самая правдивая правда (ground-truth)
+    y = torch.randn(1, 4)  # ground-truth
 
-    # слои (100 слоев челлендж)
+    # слои
     linear1 = nn.Linear(4, 4)  # веса W1 = linear1.weight, смещение b1 = linear1.bias
     sigmoid = nn.Sigmoid()
     linear2 = nn.Linear(4, 4)  # веса W2 = linear2.weight, смещение b2 = linear2.bias
@@ -26,12 +47,12 @@ def check_gradients():
     y_hat = linear2(sigma)  # ŷ = σ(z1) W2^T + b2  (прогноз)
     loss = criterion(y_hat, y)
 
-    # автоград (божественная истина)
+    # градиенты через autograd
     loss.backward()
 
-    # аналитические градиенты (заповеди люцифера)
+    # аналитические градиенты
     with torch.no_grad():
-        N = y_hat.numel()  # число элементов в MSE (4 четыре four)
+        N = y_hat.numel()  # число элементов в MSE (здесь 4)
 
         delta2 = 2 / N * (y_hat - y)   # δ2 = dL/dŷ,  (1, 4)
         grad_W2 = delta2.T @ sigma     # dL/dW2 = δ2^T σ(z1),  (4, 4)

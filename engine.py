@@ -1,4 +1,4 @@
-# обучение и оценка модели
+"""Обучение и оценка моделей классификации: эпоха обучения, accuracy, выбор оптимизатора."""
 import sys
 import torch
 from torch import nn
@@ -7,7 +7,20 @@ from config import DEVICE, NUM_EPOCHS, OPTIMIZER, LEARNING_RATES
 
 
 def train(model, device, train_loader, optimizer, epoch, criterion, name=''):
-    # одна эпоха обучения, возвращает средний loss за 1 эпоху
+    """Одна эпоха обучения.
+
+    Args:
+        model: обучаемая модель.
+        device: устройство (``'cpu'`` или ``'cuda'``).
+        train_loader: ``DataLoader`` с обучающими примерами.
+        optimizer: оптимизатор.
+        epoch: номер эпохи (для подписи прогресс-бара).
+        criterion: функция потерь.
+        name: имя модели (для подписи прогресс-бара).
+
+    Returns:
+        Средний loss по батчам за эпоху.
+    """
     model.train()
     epoch_loss = 0
     pbar = tqdm(train_loader, desc=f"{name} epoch {epoch}".strip(), file=sys.stdout)
@@ -26,7 +39,16 @@ def train(model, device, train_loader, optimizer, epoch, criterion, name=''):
 
 
 def test(model, device, test_loader):
-    # accuracy
+    """Считает accuracy модели на тестовой выборке.
+
+    Args:
+        model: обученная модель.
+        device: устройство.
+        test_loader: ``DataLoader`` с тестовыми примерами.
+
+    Returns:
+        Доля верно классифицированных примеров (от 0 до 1).
+    """
     model.eval()
     correct = 0
     with torch.no_grad():
@@ -36,8 +58,22 @@ def test(model, device, test_loader):
             correct += (prediction == target).sum().item()
     return correct / len(test_loader.dataset)
 
+
 def get_optimizer(name, params, lr):
-    # создаёт оптимизатор по имени
+    """Создаёт оптимизатор по имени.
+
+    Args:
+        name: ``'adam'``, ``'adamw'``, ``'rmsprop'``, ``'sgd'`` или ``'sgd_momentum'``
+            (SGD с momentum = 0.9).
+        params: параметры модели (``model.parameters()``).
+        lr: скорость обучения.
+
+    Returns:
+        Экземпляр ``torch.optim.Optimizer``.
+
+    Raises:
+        ValueError: если имя оптимизатора неизвестно.
+    """
     factories = {
         'adam': lambda: torch.optim.Adam(params, lr=lr),
         'adamw': lambda: torch.optim.AdamW(params, lr=lr),
@@ -52,7 +88,20 @@ def get_optimizer(name, params, lr):
 
 def fit(model, train_loader, num_epochs=NUM_EPOCHS, lr=None, device=DEVICE, name='',
         optimizer_name=OPTIMIZER):
-    # гоняет train столько, сколько эпох указано
+    """Обучает модель заданное число эпох с функцией потерь CrossEntropyLoss.
+
+    Args:
+        model: обучаемая модель (уже перенесена на ``device``).
+        train_loader: ``DataLoader`` с обучающими примерами.
+        num_epochs: число эпох.
+        lr: скорость обучения; если ``None``, берётся из ``config.LEARNING_RATES``.
+        device: устройство.
+        name: имя модели (для подписи прогресс-бара).
+        optimizer_name: имя оптимизатора (см. ``get_optimizer``).
+
+    Returns:
+        Список средних значений loss по эпохам.
+    """
     lr = lr if lr is not None else LEARNING_RATES[optimizer_name]
     optimizer = get_optimizer(optimizer_name, model.parameters(), lr)
     criterion = nn.CrossEntropyLoss()

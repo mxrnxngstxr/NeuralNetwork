@@ -1,7 +1,20 @@
-# Задача 2: PINN
-#   u_t = u_xx,  x in (0, 1),  t in (0, 0.15],  u(x, 0) = sin(pi x),  u_x(0, t) = u_x(1, t) = 0
-# f := u_t - u_xx;  MSE = MSE_0 + MSE_b + MSE_f  (без весов, как в формулах (4) и (6) статьи);
-# сеть: tanh, точки - Latin Hypercube, оптимизатор - полнобатчевый L-BFGS.
+"""Задача 2: PINN (Physics-Informed Neural Network, Raissi et al., 2017) для уравнения теплопроводности.
+
+Решаемая задача:
+    u_t = u_xx,  x in (0, 1),  t in (0, 0.15],
+    u(x, 0) = sin(pi x),
+    u_x(0, t) = u_x(1, t) = 0   (условия Неймана).
+
+Метод (раздел 2 статьи):
+    * f := u_t - u_xx - невязка уравнения, считается автоматическим дифференцированием;
+    * MSE = MSE_0 + MSE_b + MSE_f (без весов), где MSE_0 - начальное условие,
+      MSE_b - граничные условия, MSE_f - невязка в точках коллокации;
+    * сеть: tanh + инициализация Xavier; точки - Latin Hypercube (генерируются один раз);
+    * оптимизатор: полнобатчевый L-BFGS (float64).
+
+Модуль содержит сеть, генерацию данных, функцию потерь, обучение, точное решение
+и метрики (ошибка относительно точного решения, законы сохранения).
+"""
 import math
 import sys
 import numpy as np
@@ -16,7 +29,15 @@ _trapz = getattr(np, "trapezoid", None) or np.trapz   # numpy 2.x переиме
 
 
 class PINN(nn.Module):
-    # u(t, x): (t, x) -> u, скрытые слои с tanh, инициализация Xavier
+    """Полносвязная сеть u(t, x): (t, x) -> u со скрытыми слоями tanh и инициализацией Xavier.
+
+    Вход приводится к отрезку [-1, 1] по каждой координате (как в коде авторов статьи).
+
+    Args:
+        hidden_layers: число скрытых слоёв.
+        width: число нейронов в каждом скрытом слое.
+    """
+
     def __init__(self, hidden_layers=4, width=20):
         super().__init__()
         layers, in_dim = [], 2
@@ -34,12 +55,32 @@ class PINN(nn.Module):
         self.register_buffer('ub', torch.tensor([PINN_T_END, 1.0]))
 
     def forward(self, t, x):
+        """Считает u(t, x).
+
+        Args:
+            t: тензор времени формы (N, 1).
+            x: тензор координаты формы (N, 1).
+
+        Returns:
+            Тензор значений решения формы (N, 1).
+        """
         tx = torch.cat([t, x], dim=1)
         return self.net(2.0 * (tx - self.lb) / (self.ub - self.lb) - 1.0)
 
 
 def latin_hypercube(n, dim, rng):
-    # n точек в [0, 1]^dim: по каждой координате по одной точке в каждой из n равных страт
+    """Генерирует выборку Latin Hypercube.
+
+    По каждой координате в каждой из ``n`` равных страт лежит ровно одна точка.
+
+    Args:
+        n: число точек.
+        dim: размерность.
+        rng: генератор ``numpy.random.Generator``.
+
+    Returns:
+        Массив формы (n, dim) с точками из [0, 1]^dim.
+    """
     pts = np.empty((n, dim))
     for d in range(dim):
         pts[:, d] = (rng.permutation(n) + rng.random(n)) / n
@@ -47,7 +88,20 @@ def latin_hypercube(n, dim, rng):
 
 
 def make_training_data(n_f=PINN_N_F, n_0=PINN_N_0, n_b=PINN_N_B, t_end=PINN_T_END, seed=0, device=DEVICE):
-    # данные фиксируются один раз (полный батч): коллокационные точки, начальные данные, времена для границ
+    """Создаёт обучающие данные (фиксируются один раз, обучение полнобатчевое).
+
+    Args:
+        n_f: число точек коллокации для невязки уравнения.
+        n_0: число точек для начального условия.
+        n_b: число моментов времени для граничных условий.
+        t_end: конец отрезка по времени.
+        seed: seed генератора точек.
+        device: устройство для тензоров.
+
+    Returns:
+        Словарь тензоров: ``t_f``, ``x_f`` (точки коллокации), ``x_0``, ``u_0``
+        (начальные данные u(x, 0) = sin(pi x)) и ``t_b`` (времена для границ).
+    """
     rng = np.random.default_rng(seed)
     f_pts = latin_hypercube(n_f, 2, rng)
     t_f = torch.tensor(t_end * f_pts[:, :1], dtype=DTYPE, device=device)
@@ -58,10 +112,21 @@ def make_training_data(n_f=PINN_N_F, n_0=PINN_N_0, n_b=PINN_N_B, t_end=PINN_T_EN
 
 
 def _grad(out, inp):
+    """Производная ``out`` по ``inp`` с сохранением графа (для производных высших порядков)."""
     return autograd.grad(out, inp, torch.ones_like(out), create_graph=True)[0]
 
 
 def loss_terms(model, data):
+    """Считает три слагаемых функции потерь PINN.
+
+    Args:
+        model: сеть ``PINN``.
+        data: словарь данных из ``make_training_data``.
+
+    Returns:
+        Кортеж ``(mse_f, mse_0, mse_b)``: невязка уравнения, начальное условие,
+        граничные условия Неймана.
+    """
     # MSE_f - невязка f = u_t - u_xx в точках коллокации
     t = data['t_f'].clone().requires_grad_(True)
     x = data['x_f'].clone().requires_grad_(True)
@@ -82,7 +147,21 @@ def loss_terms(model, data):
 
 def fit_pinn(model, data=None, steps=PINN_LBFGS_STEPS, iters=PINN_LBFGS_ITERS, device=DEVICE, name='',
              verbose=True):
-    # обучение L-BFGS; возвращает историю loss по шагам: {'total', 'eq', 'ic', 'bc'}
+    """Обучает PINN полнобатчевым L-BFGS (с поиском шага по Вульфу).
+
+    Args:
+        model: сеть ``PINN`` (переносится на ``device`` в float64).
+        data: данные из ``make_training_data``; если ``None``, создаются заново.
+        steps: число вызовов ``optimizer.step``.
+        iters: максимум итераций L-BFGS внутри одного шага.
+        device: устройство.
+        name: имя архитектуры (для прогресс-бара).
+        verbose: показывать ли прогресс-бар.
+
+    Returns:
+        История loss по шагам: словарь списков ``{'total', 'eq', 'ic', 'bc'}``
+        (суммарный loss, невязка уравнения, начальное и граничное условия).
+    """
     model.to(device, DTYPE).train()
     data = data or make_training_data(device=device)
     optimizer = torch.optim.LBFGS(model.parameters(), lr=1.0, max_iter=iters, history_size=50,
@@ -90,6 +169,7 @@ def fit_pinn(model, data=None, steps=PINN_LBFGS_STEPS, iters=PINN_LBFGS_ITERS, d
     last = {}
 
     def closure():
+        """Считает loss и градиенты (замыкание для L-BFGS) и запоминает значения слагаемых."""
         optimizer.zero_grad()
         mse_f, mse_0, mse_b = loss_terms(model, data)
         loss = mse_0 + mse_b + mse_f       # MSE = MSE_0 + MSE_b + MSE_f, без весов
@@ -109,8 +189,18 @@ def fit_pinn(model, data=None, steps=PINN_LBFGS_STEPS, iters=PINN_LBFGS_ITERS, d
 
 
 def exact_solution(x, t, n_terms=200):
-    # точное решение (ряд Фурье по косинусам):
-    # u = 2/pi - 4/pi * sum_{n>=1} cos(2 n pi x) exp(-4 n^2 pi^2 t) / (4 n^2 - 1)
+    """Точное решение задачи (ряд Фурье по косинусам).
+
+    u = 2/pi - 4/pi * sum_{n>=1} cos(2 n pi x) exp(-4 n^2 pi^2 t) / (4 n^2 - 1)
+
+    Args:
+        x: координата (число или numpy-массив).
+        t: время (число или numpy-массив, совместимый с ``x`` по форме).
+        n_terms: число членов ряда.
+
+    Returns:
+        Массив значений u(x, t) формы ``broadcast(x, t)``.
+    """
     x, t = np.asarray(x, dtype=float), np.asarray(t, dtype=float)
     u = np.full(np.broadcast(x, t).shape, MASS_EXACT)
     for n in range(1, n_terms + 1):
@@ -120,7 +210,17 @@ def exact_solution(x, t, n_terms=200):
 
 @torch.no_grad()
 def predict(model, x, t, device=DEVICE):
-    # x, t - numpy-массивы одной формы, возвращает numpy той же формы
+    """Считает решение PINN в заданных точках.
+
+    Args:
+        model: обученная сеть ``PINN``.
+        x: координаты (numpy-массив).
+        t: моменты времени (numpy-массив, той же формы, что ``x``, либо broadcast-совместимый).
+        device: устройство.
+
+    Returns:
+        numpy-массив значений u той же формы, что ``broadcast(x, t)``.
+    """
     model.eval()
     shape = np.broadcast(x, t).shape
     xx = torch.tensor(np.broadcast_to(x, shape).reshape(-1, 1), dtype=DTYPE, device=device)
@@ -129,7 +229,17 @@ def predict(model, x, t, device=DEVICE):
 
 
 def solution_grid(model, n_x=401, n_t=151, t_end=PINN_T_END):
-    # решение PINN и точное решение на сетке (t, x)
+    """Считает решение PINN и точное решение на равномерной сетке (t, x).
+
+    Args:
+        model: обученная сеть ``PINN``.
+        n_x: число узлов по x.
+        n_t: число узлов по t.
+        t_end: конец отрезка по времени.
+
+    Returns:
+        Кортеж ``(x, t, u_pred, u_exact)``; ``u_*`` имеют форму (n_t, n_x).
+    """
     x = np.linspace(0, 1, n_x)
     t = np.linspace(0, t_end, n_t)
     X, T = np.meshgrid(x, t)
@@ -137,9 +247,23 @@ def solution_grid(model, n_x=401, n_t=151, t_end=PINN_T_END):
 
 
 def conservation_metrics(model):
-    # относительная L2-ошибка (как в статье) и законы сохранения.
-    # 1) масса M(t) = int u dx должна быть константой 2/pi (изолированные границы)
-    # 2) энергия E(t) = int u^2 dx не должна расти (монотонно убывает)
+    """Оценивает качество решения: ошибку и выполнение законов сохранения.
+
+    Законы сохранения для задачи с изолированными границами:
+        1) масса M(t) = int_0^1 u dx постоянна и равна 2/pi;
+        2) энергия E(t) = int_0^1 u^2 dx не растёт (монотонно убывает).
+
+    Args:
+        model: обученная сеть ``PINN``.
+
+    Returns:
+        Словарь с ключами: ``l2_rel`` (относительная L2-ошибка, как в статье),
+        ``max_err`` (максимальная абсолютная ошибка), ``mass_dev`` и
+        ``mass_dev_rel`` (максимальное отклонение массы от 2/pi, абсолютное и
+        относительное), ``energy_growth`` (максимальный рост E между соседними
+        моментами времени, должен быть ~0), а также ``t``, ``mass``, ``energy``
+        для построения графиков.
+    """
     x, t, u, u_ex = solution_grid(model)
     mass = _trapz(u, x, axis=1)
     energy = _trapz(u ** 2, x, axis=1)

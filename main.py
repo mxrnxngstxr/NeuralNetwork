@@ -1,7 +1,17 @@
-# ключ зажигания
-import sys
-print(sys.executable)
+"""Точка входа для задачи 1 (запуск: ``python main.py``).
 
+Что делает скрипт:
+    1. Проверяет аналитические градиенты против autograd (``gradients.py``).
+    2. Загружает MNIST, сохраняет примеры (и аугментации, если они включены).
+    3. Обучает модели MLP, CNN, а также MLP-2D и CNN-2D (со слоем эмбеддинга
+       размерности 2); для каждой считает accuracy на тесте MNIST и на
+       собственных цифрах из ``test/``, рисует результаты.
+    4. Для моделей с двумерным эмбеддингом рисует точки на плоскости.
+    5. Строит общий график loss по эпохам и печатает сводную таблицу.
+
+Режим работы задаётся в ``config.py`` (``OPTIMIZER``, ``USE_AUGMENTATION``,
+``NUM_EPOCHS``). Результаты сохраняются в ``results/<оптимизатор>_<aug|noaug>/``.
+"""
 from functools import partial
 import torch
 
@@ -25,6 +35,18 @@ MODELS = {
 
 
 def run_model(name, model, train_loader, test_loader):
+    """Обучает одну модель и оценивает её; сохраняет графики и веса.
+
+    Args:
+        name: имя модели (ключ из ``MODELS``).
+        model: экземпляр модели.
+        train_loader: загрузчик обучающих данных.
+        test_loader: загрузчик тестовых данных.
+
+    Returns:
+        Словарь ``{'params', 'losses', 'acc', 'my_acc'}``: число параметров,
+        loss по эпохам, accuracy на MNIST и accuracy на собственных цифрах.
+    """
     model = model.to(DEVICE)
     print(f"\n=== {name}: {count_params(model)} параметров ===")
 
@@ -54,6 +76,11 @@ def run_model(name, model, train_loader, test_loader):
 
 
 def print_summary(results):
+    """Печатает сводную таблицу сравнения моделей.
+
+    Args:
+        results: словарь ``{имя модели: результат run_model}``.
+    """
     print("\n=== Сравнение моделей ===")
     print(f"{'модель':<10}{'параметры':>11}{'loss (посл.)':>14}{'accuracy MNIST':>11}{'accuracy собственные цифры':>10}")
     for name, r in results.items():
@@ -61,6 +88,7 @@ def print_summary(results):
 
 
 def main():
+    """Запускает весь эксперимент задачи 1 (градиенты, обучение моделей, графики, сводка)."""
     print("Задача 1.1: аналитические градиенты против autograd")
     check_gradients()
 
@@ -71,12 +99,11 @@ def main():
 
     results = {}
     for name, factory in MODELS.items():
-        set_seed() # !!!!!!!!одинаковый seed для каждой модели
+        set_seed()  # одинаковый seed для каждой модели, чтобы сравнение было честным
         results[name] = run_model(name, factory(), train_loader, test_loader)
 
     plots.plot_loss_curves({n: r['losses'] for n, r in results.items()})
     print_summary(results)
-
 
 
 if __name__ == '__main__':
