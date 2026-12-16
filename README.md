@@ -161,6 +161,4 @@ u(x, t) = 2/π − (4/π) · Σ_{n≥1} cos(2nπx) · exp(−4n²π²t) / (4n² 
 
 ![PINN: решение в разные моменты времени](results/pinn/pinn_solution_best.png)
 
-## Литература
 
-M. Raissi, P. Perdikaris, G. E. Karniadakis. *Physics Informed Deep Learning (Part I): Data-driven Solutions of Nonlinear Partial Differential Equations*, 2017.
