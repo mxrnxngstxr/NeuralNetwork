@@ -37,15 +37,17 @@ u_x(0, t) = u_x(1, t) = 0.
 | `main.py` | точка входа задачи 1: градиенты, обучение MLP/CNN (и вариантов с эмбеддингом 2D), графики, сводная таблица |
 | `gradients.py` | задача 1.1: аналитические градиенты против autograd |
 | `data.py` | загрузчики MNIST, нормировка, аугментации albumentations |
-| `models.py` | модели `MLP` и `CNN` (со слоем эмбеддинга размерности 2 при `embedding_dim=2`) |
+| `models.py` | модели `MLP`, `CNN` и `ViT` (со слоем эмбеддинга размерности 2 при `embedding_dim=2`) |
 | `engine.py` | цикл обучения, accuracy, выбор оптимизатора |
 | `my_digits.py` | загрузка и классификация собственных цифр из `test/` |
 | `embeddings.py` | извлечение двумерных эмбеддингов |
-| `plots.py` | графики задачи 1 |
+| `plots.py` | графики задачи 1, включая карты внимания ViT |
 | `pinn.py` | PINN: сеть, данные (Latin Hypercube), loss, L-BFGS, точное решение, метрики |
 | `pinn_main.py` | точка входа задачи 2: перебор архитектур, выбор оптимальной |
 | `pinn_plots.py` | графики задачи 2 |
-| `app.py` | Gradio-демо: рисуете цифру, обученная модель её распознаёт |
+| `app.py` | Gradio-интерфейс: рисуете цифру, запрос уходит на сервер |
+| `api.py` | FastAPI-сервер с моделями |
+| `inference.py` | загрузка весов, предобработка и предсказание |
 | `utils.py` | seed, подсчёт параметров, пути для результатов |
 | `test/` | 20 собственных цифр (`<цифра>_<номер>.png`, по два изображения на каждую цифру) |
 | `results/` | графики и (для PINN) веса обученных сетей |
@@ -62,7 +64,7 @@ pip install -r requirements.txt
 
 ```bash
 python gradients.py   # только проверка градиентов (п. 1)
-python main.py        # весь эксперимент: градиенты, MNIST, свои цифры, MLP/CNN, эмбеддинги
+python main.py        # весь эксперимент: градиенты, MNIST, свои цифры, MLP/CNN/ViT, эмбеддинги, attention
 ```
 
 MNIST скачивается автоматически в папку `mnist/` при первом запуске.
@@ -88,24 +90,43 @@ python pinn_main.py
 
 ## Демо: распознавание нарисованной цифры (Gradio)
 
+Модели работают в FastAPI-сервере (`api.py`), Gradio (`app.py`) отвечает только за интерфейс и обращается к серверу по IP.
+
 ```bash
-python main.py   # сначала нужно обучить модели (создаёт results/*/*.pth)
-python app.py    # затем открыть http://localhost:7860
+# на машине с моделями
+python main.py                 # обучить (создаёт results/*/*.pth)
+python api.py                  # сервер на 0.0.0.0:8000
+
+# на машине с интерфейсом (можно та же самая)
+pip install -r requirements-client.txt
+python app.py --api http://192.168.1.50:8000    # затем открыть http://localhost:7860
+```
+
+Без `--api` используется переменная окружения `API_URL` или `http://127.0.0.1:8000`.
+IP сервера: `ipconfig` (Windows) или `hostname -I` (Linux); порт 8000 должен быть открыт в брандмауэре.
+Авторизации нет, поэтому не выставляйте сервер в интернет.
+
+Запрос без интерфейса:
+
+```bash
+curl http://192.168.1.50:8000/models
+curl -F "model=adam_aug / CNN" -F "file=@test/7_01.png" http://192.168.1.50:8000/predict
 ```
 
 Нарисуйте цифру на холсте - справа появятся вероятности трёх самых вероятных классов и картинка 28×28,
 которую реально видит модель. В выпадающем списке можно выбрать любую обученную модель
 (например, `adam_aug / CNN` и `adam_noaug / CNN`) и сравнить их на одном и том же рисунке.
 Рисунок предобрабатывается как в MNIST: обрезка по рамке, вписывание в 20×20, центрирование в 28×28 по центру масс.
-Опции: `--port 7861` (другой порт), `--share` (временная публичная ссылка), `--results путь/к/results`.
+Опции `app.py`: `--api`, `--host`, `--port`, `--share`. Опции `api.py`: `--host`, `--port`, `--results путь/к/results`.
 
 ## Задача 1: реализация
 
-**Модели.** Обе модели устроены как `features → эмбеддинг → classifier`.
+**Модели.** Все модели устроены как `features → эмбеддинг → classifier`.
 
 - `MLP`: `784 → 256 → 128 → 64` (ReLU) `→ 10`.
 - `CNN`: два блока `Conv(3×3) → ReLU → MaxPool` (16 и 32 канала), затем `Linear(1568, 128) → ReLU → 10`.
-- Варианты `MLP-2D` и `CNN-2D` содержат дополнительный `Linear(·, 2)` перед классификатором; его выход рисуется на плоскости (п. 6).
+- `ViT`: картинка режется на 49 патчей 4×4, к токенам (размерность 64) добавляются CLS-токен и обучаемые позиции; 4 блока энкодера (pre-norm, 4 головы self-attention, MLP 128, GELU), классификация по CLS-токену. Self-attention `softmax(QKᵀ/√d)·V` реализован вручную в `models.py`.
+- Варианты `MLP-2D`, `CNN-2D` и `ViT-2D` содержат дополнительный `Linear(·, 2)` перед классификатором; его выход рисуется на плоскости (п. 6).
 
 Функция потерь - `CrossEntropyLoss`, оптимизатор по умолчанию - Adam (`lr = 1e-3`), батч 256, 30 эпох.
 Для честного сравнения перед каждой моделью выставляется одинаковый seed.
@@ -152,6 +173,8 @@ u(x, t) = 2/π − (4/π) · Σ_{n≥1} cos(2nπx) · exp(−4n²π²t) / (4n² 
 | Кривые обучения (loss по эпохам) | `results/adam_noaug/loss_curves.png` |
 | Собственные цифры, MLP / CNN | `results/adam_noaug/my_digits_MLP.png`, `my_digits_CNN.png` (с аугментациями - в `results/adam_aug/`) |
 | Эмбеддинги 2D | `results/adam_noaug/embeddings_MLP-2D.png`, `embeddings_MLP-2D_pred_vs_true.png` |
+| Эмбеддинги ViT | `results/adam_noaug/embeddings_ViT-2D.png`, `embeddings_ViT-2D_pred_vs_true.png` |
+| Карты внимания ViT | `results/adam_noaug/attention_ViT.png`, `attention_my_digits_ViT.png` |
 | PINN: решение в разные моменты времени | `results/pinn/pinn_solution_best.png` |
 | PINN: тепловые карты | `results/pinn/pinn_heatmaps_best.png` |
 | PINN: кривые обучения и законы сохранения | `results/pinn/pinn_loss_curves.png`, `pinn_conservation.png` |

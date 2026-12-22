@@ -3,10 +3,11 @@
 Что делает скрипт:
     1. Проверяет аналитические градиенты против autograd (``gradients.py``).
     2. Загружает MNIST, сохраняет примеры (и аугментации, если они включены).
-    3. Обучает модели MLP, CNN, а также MLP-2D и CNN-2D (со слоем эмбеддинга
-       размерности 2); для каждой считает accuracy на тесте MNIST и на
+    3. Обучает модели MLP, CNN, ViT, а также MLP-2D, CNN-2D и ViT-2D (со слоем
+       эмбеддинга размерности 2); для каждой считает accuracy на тесте MNIST и на
        собственных цифрах из ``test/``, рисует результаты.
-    4. Для моделей с двумерным эмбеддингом рисует точки на плоскости.
+    4. Для моделей с двумерным эмбеддингом рисует точки на плоскости,
+       для ViT - карты внимания.
     5. Строит общий график loss по эпохам и печатает сводную таблицу.
 
 Режим работы задаётся в ``config.py`` (``OPTIMIZER``, ``USE_AUGMENTATION``,
@@ -21,7 +22,7 @@ from data import get_loaders
 from embeddings import get_embeddings
 from engine import fit, test
 from gradients import check_gradients
-from models import MLP, CNN
+from models import MLP, CNN, ViT
 from my_digits import predict_my_digits, print_my_digits_table
 from utils import set_seed, count_params, result_path
 
@@ -29,8 +30,10 @@ from utils import set_seed, count_params, result_path
 MODELS = {
     'MLP': MLP,
     'CNN': CNN,
+    'ViT': ViT,
     'MLP-2D': partial(MLP, embedding_dim=2),
     'CNN-2D': partial(CNN, embedding_dim=2),
+    'ViT-2D': partial(ViT, embedding_dim=2),
 }
 
 
@@ -71,8 +74,39 @@ def run_model(name, model, train_loader, test_loader):
         plots.plot_embeddings_pred_vs_true(emb, pred, true, f'Эмбеддинги {name}',
                                            f'embeddings_{name}_pred_vs_true.png')
 
+    # карты внимания (только для трансформера)
+    if isinstance(model, ViT):
+        show_attention(name, model, test_loader, images, labels)
+
     torch.save(model.state_dict(), result_path(f'{name}.pth'))
     return dict(params=count_params(model), losses=losses, acc=acc, my_acc=my_acc)
+
+
+def show_attention(name, model, test_loader, my_images, my_labels):
+    """Рисует карты внимания ViT на примерах из теста MNIST и на собственных цифрах.
+
+    Args:
+        name: имя модели.
+        model: обученный ``models.ViT``.
+        test_loader: загрузчик тестовых данных.
+        my_images: список тензоров (1, 28, 28) собственных цифр.
+        my_labels: их истинные метки.
+    """
+    dataset = test_loader.dataset
+    first = [(dataset.targets == digit).nonzero()[0].item() for digit in range(10)]  # по примеру на цифру
+    sets = [
+        (torch.stack([dataset[i][0] for i in first]), dataset.targets[first],
+         'тест MNIST', f'attention_{name}.png'),
+        (torch.stack(my_images), my_labels, 'собственные цифры', f'attention_my_digits_{name}.png'),
+    ]
+    model.eval()
+    for images, labels, source, filename in sets:
+        with torch.no_grad():
+            batch = images.to(DEVICE)
+            preds = model(batch).argmax(dim=1).cpu()
+            heads, rollout = model.attention_maps(batch)
+        plots.plot_attention(images, heads.cpu(), rollout.cpu(), preds, labels,
+                             f'Внимание {name}: {source}', filename)
 
 
 def print_summary(results):

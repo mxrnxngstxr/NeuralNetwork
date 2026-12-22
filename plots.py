@@ -1,4 +1,4 @@
-"""Графики задачи 1: примеры MNIST, аугментации, кривые обучения, эмбеддинги, собственные цифры.
+"""Графики задачи 1: примеры MNIST, аугментации, кривые обучения, эмбеддинги, собственные цифры, attention.
 
 Каждая функция сохраняет картинку в папку текущей конфигурации
 (``utils.result_path``) и показывает её на экране.
@@ -153,4 +153,41 @@ def plot_my_digits(images, labels, preds, conf, title, filename, cols=5):
                      color='green' if ok else 'red', fontsize=9)
     fig.suptitle(title)
     plt.tight_layout()
+    _finish(filename)
+
+
+def plot_attention(images, heads, rollout, preds, labels, title, filename):
+    """Рисует, куда смотрит CLS-токен ViT: по строке на картинку.
+
+    Столбцы: вход, attention rollout по всем блокам, внимание каждой головы
+    последнего блока. Чем ярче патч, тем больше его вес.
+
+    Args:
+        images: тензор (N, 1, 28, 28) нормированных картинок.
+        heads: внимание голов последнего блока (N, H, 7, 7).
+        rollout: attention rollout (N, 7, 7).
+        preds: предсказанные классы (N,).
+        labels: истинные метки (N,).
+        title: общий заголовок.
+        filename: имя файла для сохранения.
+    """
+    cols = 2 + heads.shape[1]
+    fig, axes = plt.subplots(len(images), cols, figsize=(1.7 * cols, 1.8 * len(images)),
+                             squeeze=False, layout='constrained')
+    for row, ax_row in enumerate(axes):
+        digit = denormalize(images[row].squeeze()).numpy()
+        ok = preds[row] == labels[row]
+        ax_row[0].imshow(digit, cmap='gray')
+        ax_row[0].set_title(f"{preds[row].item()} (истина {labels[row].item()})",
+                            color='green' if ok else 'red', fontsize=9)
+        maps = [rollout[row], *heads[row]]
+        names = ['rollout'] + [f'голова {h + 1}' for h in range(heads.shape[1])]
+        for ax, attention, name in zip(ax_row[1:], maps, names):
+            ax.imshow(digit, cmap='gray')
+            ax.imshow(attention.numpy(), cmap='jet', alpha=0.5, extent=(-0.5, 27.5, 27.5, -0.5))
+            if row == 0:
+                ax.set_title(name, fontsize=9)
+    for ax in axes.flat:
+        ax.axis('off')
+    fig.suptitle(title)
     _finish(filename)
